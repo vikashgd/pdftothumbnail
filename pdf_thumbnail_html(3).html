@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Thumbnail Creator</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+        }
+        
+        .container {
+            background: white;
+            border-radius: 15px;
+            padding: 30px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+        }
+        
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 30px;
+            font-size: 2.5em;
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        
+        .upload-area {
+            border: 3px dashed #667eea;
+            border-radius: 10px;
+            padding: 40px;
+            text-align: center;
+            margin: 20px 0;
+            background: #f8f9ff;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        
+        .upload-area:hover {
+            border-color: #764ba2;
+            background: #f0f2ff;
+            transform: translateY(-2px);
+        }
+        
+        .upload-area.dragover {
+            border-color: #764ba2;
+            background: #e8ebff;
+        }
+        
+        input[type="file"] {
+            display: none;
+        }
+        
+        .upload-icon {
+            font-size: 3em;
+            margin-bottom: 15px;
+            color: #667eea;
+        }
+        
+        .progress {
+            width: 100%;
+            height: 20px;
+            background-color: #f0f0f0;
+            border-radius: 10px;
+            margin: 20px 0;
+            overflow: hidden;
+            display: none;
+        }
+        
+        .progress-bar {
+            height: 100%;
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            width: 0%;
+            transition: width 0.3s ease;
+            border-radius: 10px;
+        }
+        
+        .status {
+            text-align: center;
+            margin: 20px 0;
+            font-size: 1.1em;
+            font-weight: 500;
+        }
+        
+        .thumbnails {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
+            gap: 30px;
+            margin-top: 30px;
+        }
+        
+        .thumbnail-container {
+            background: #f8f9ff;
+            border-radius: 15px;
+            padding: 20px;
+            text-align: center;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.05);
+        }
+        
+        .thumbnail-container h3 {
+            color: #333;
+            margin-bottom: 15px;
+            font-size: 1.3em;
+        }
+        
+        .thumbnail-container img {
+            max-width: 100%;
+            border-radius: 10px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+        
+        .download-btn {
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 25px;
+            cursor: pointer;
+            font-size: 1em;
+            font-weight: 600;
+            margin-top: 15px;
+            transition: all 0.3s ease;
+        }
+        
+        .download-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+        
+        .error {
+            color: #e74c3c;
+            background: #ffeaea;
+            padding: 15px;
+            border-radius: 8px;
+            margin: 20px 0;
+            border-left: 4px solid #e74c3c;
+        }
+        
+        .canvas-container {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📄 PDF Thumbnail Creator</h1>
+        <p style="text-align: center; color: #666; font-size: 1.1em; margin-bottom: 30px;">
+            Create beautiful thumbnail collages from PDF pages 2-13
+        </p>
+        
+        <div class="upload-area" id="uploadArea">
+            <div class="upload-icon">📁</div>
+            <h3>Drop your PDF here or click to browse</h3>
+            <p style="color: #666;">Supports PDF files with at least 13 pages</p>
+            <input type="file" id="pdfInput" accept=".pdf">
+        </div>
+        
+        <div class="progress" id="progress">
+            <div class="progress-bar" id="progressBar"></div>
+        </div>
+        
+        <div class="status" id="status"></div>
+        
+        <div class="thumbnails" id="thumbnails"></div>
+        
+        <div class="canvas-container">
+            <canvas id="renderCanvas"></canvas>
+        </div>
+    </div>
+
+    <script>
+        const uploadArea = document.getElementById('uploadArea');
+        const pdfInput = document.getElementById('pdfInput');
+        const progress = document.getElementById('progress');
+        const progressBar = document.getElementById('progressBar');
+        const status = document.getElementById('status');
+        const thumbnails = document.getElementById('thumbnails');
+        const canvas = document.getElementById('renderCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Set up PDF.js worker
+        pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+        // Upload area events
+        uploadArea.addEventListener('click', () => pdfInput.click());
+        uploadArea.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadArea.classList.add('dragover');
+        });
+        uploadArea.addEventListener('dragleave', () => {
+            uploadArea.classList.remove('dragover');
+        });
+        uploadArea.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadArea.classList.remove('dragover');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                handleFile(files[0]);
+            }
+        });
+
+        pdfInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFile(e.target.files[0]);
+            }
+        });
+
+        async function handleFile(file) {
+            if (file.type !== 'application/pdf') {
+                showError('Please select a PDF file.');
+                return;
+            }
+
+            status.textContent = 'Loading PDF...';
+            progress.style.display = 'block';
+            thumbnails.innerHTML = '';
+
+            try {
+                const arrayBuffer = await file.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument(arrayBuffer).promise;
+
+                if (pdf.numPages < 13) {
+                    showError(`PDF has only ${pdf.numPages} pages. Need at least 13 pages.`);
+                    return;
+                }
+
+                await createThumbnails(pdf, file.name);
+            } catch (error) {
+                showError('Error loading PDF: ' + error.message);
+            }
+        }
+
+        async function createThumbnails(pdf, fileName) {
+            const pages = [];
+            const baseName = fileName.replace('.pdf', '');
+            
+            // Render pages 2-13 (indices 1-12)
+            for (let i = 1; i <= 12; i++) {
+                status.textContent = `Processing page ${i + 1}...`;
+                updateProgress((i / 12) * 50);
+                
+                const page = await pdf.getPage(i + 1);
+                const viewport = page.getViewport({ scale: 1.5 });
+                
+                canvas.width = viewport.width;
+                canvas.height = viewport.height;
+                
+                await page.render({
+                    canvasContext: ctx,
+                    viewport: viewport
+                }).promise;
+                
+                // Resize to 650x650
+                const resizedCanvas = document.createElement('canvas');
+                const resizedCtx = resizedCanvas.getContext('2d');
+                resizedCanvas.width = 650;
+                resizedCanvas.height = 650;
+                
+                resizedCtx.fillStyle = 'white';
+                resizedCtx.fillRect(0, 0, 650, 650);
+                resizedCtx.drawImage(canvas, 0, 0, 650, 650);
+                
+                pages.push(resizedCanvas);
+            }
+
+            // Create thumbnails
+            status.textContent = 'Creating thumbnail collages...';
+            updateProgress(75);
+
+            const thumbnail1 = createMontage(pages.slice(0, 6), `${baseName}_thumbnail1`);
+            const thumbnail2 = createMontage(pages.slice(6, 12), `${baseName}_thumbnail2`);
+
+            displayThumbnails([thumbnail1, thumbnail2]);
+            
+            status.textContent = 'Thumbnails created successfully!';
+            updateProgress(100);
+            
+            setTimeout(() => {
+                progress.style.display = 'none';
+                status.textContent = '';
+            }, 2000);
+        }
+
+        function createMontage(pageCanvases, name) {
+            const montageCanvas = document.createElement('canvas');
+            const montageCtx = montageCanvas.getContext('2d');
+            
+            const spacing = 5;
+            const thumbSize = 650;
+            const montageWidth = 3 * thumbSize + 2 * spacing;
+            const montageHeight = 2 * thumbSize + 1 * spacing;
+            
+            montageCanvas.width = montageWidth;
+            montageCanvas.height = montageHeight;
+            
+            montageCtx.fillStyle = 'white';
+            montageCtx.fillRect(0, 0, montageWidth, montageHeight);
+            
+            // Arrange in 3x2 grid
+            pageCanvases.forEach((canvas, index) => {
+                const row = Math.floor(index / 3);
+                const col = index % 3;
+                const x = col * (thumbSize + spacing);
+                const y = row * (thumbSize + spacing);
+                
+                montageCtx.drawImage(canvas, x, y);
+            });
+            
+            // Resize to final size
+            const finalCanvas = document.createElement('canvas');
+            const finalCtx = finalCanvas.getContext('2d');
+            finalCanvas.width = 2000;
+            finalCanvas.height = 2000;
+            
+            finalCtx.drawImage(montageCanvas, 0, 0, 2000, 2000);
+            
+            return {
+                canvas: finalCanvas,
+                name: name
+            };
+        }
+
+        function displayThumbnails(thumbnailData) {
+            thumbnails.innerHTML = '';
+            
+            thumbnailData.forEach(({ canvas, name }) => {
+                const container = document.createElement('div');
+                container.className = 'thumbnail-container';
+                
+                const title = document.createElement('h3');
+                title.textContent = name;
+                
+                const img = document.createElement('img');
+                img.src = canvas.toDataURL('image/jpeg', 0.9);
+                img.alt = name;
+                
+                const downloadBtn = document.createElement('button');
+                downloadBtn.className = 'download-btn';
+                downloadBtn.textContent = '⬇️ Download';
+                downloadBtn.onclick = () => downloadImage(canvas, name);
+                
+                container.appendChild(title);
+                container.appendChild(img);
+                container.appendChild(downloadBtn);
+                thumbnails.appendChild(container);
+            });
+        }
+
+        function downloadImage(canvas, name) {
+            const link = document.createElement('a');
+            link.download = `${name}.jpg`;
+            link.href = canvas.toDataURL('image/jpeg', 0.9);
+            link.click();
+        }
+
+        function updateProgress(percent) {
+            progressBar.style.width = percent + '%';
+        }
+
+        function showError(message) {
+            status.innerHTML = `<div class="error">${message}</div>`;
+            progress.style.display = 'none';
+        }
+    </script>
+</body>
+</html>
